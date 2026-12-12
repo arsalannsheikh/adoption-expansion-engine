@@ -1,0 +1,40 @@
+# Joins the Docker network your existing n8n already uses (n8n_default).
+# n8n and cloudflared are NOT started here: you already run them.
+services:
+  engine:
+    build: .
+    container_name: adoption-engine-api
+    command: python engine_api.py --port 8001
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
+      - ./files:/files
+    expose:
+      - "8001"            # internal only: never publish this port
+    restart: unless-stopped
+
+  streamlit-live:
+    build: .
+    container_name: adoption-engine-live
+    command: streamlit run app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      ENGINE_URL: http://adoption-engine-api:8001
+      N8N_WEBHOOK_URL: http://n8n-n8n-1:5678/webhook/adoption-engine-start
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8501:8501"   # cloudflared (on the host) reaches it here
+    depends_on:
+      - engine
+    restart: unless-stopped
+
+  # streamlit-demo: add after DEMO_MODE exists in app.py (port 127.0.0.1:8502)
+
+networks:
+  default:
+    name: n8n_default
+    external: true
