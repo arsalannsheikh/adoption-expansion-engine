@@ -1,0 +1,9 @@
+.env
+data/
+files/
+__pycache__/
+.agents/
+batch_cache.json
+*.db
+*.db-shm
+*.db-wal
