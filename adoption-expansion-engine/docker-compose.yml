@@ -32,7 +32,22 @@ services:
       - engine
     restart: unless-stopped
 
-  # streamlit-demo: add after DEMO_MODE exists in app.py (port 127.0.0.1:8502)
+  streamlit-demo:
+    # Public read-only demo. No env_file on purpose: it gets no Groq key and no n8n token.
+    build: .
+    container_name: adoption-engine-demo
+    command: streamlit run app.py --server.port 8502 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
+    environment:
+      APP_MODE: demo
+      DEMO_SNAPSHOT: /demo_data/live_runs_snapshot.csv
+      LAB_URL: https://adoption-lab.arsalansheikh.com
+    volumes:
+      - ./demo_data:/demo_data:ro
+    ports:
+      - "127.0.0.1:8502:8502"   # cloudflared (on the host) reaches it here
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
 
 networks:
   default:

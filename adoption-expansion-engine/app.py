@@ -6,7 +6,7 @@ from engine_core import *
 
 APP_MODE = os.environ.get("APP_MODE", "live").strip().lower()
 DEMO = APP_MODE == "demo"
-SNAPSHOT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo_data", "live_runs_snapshot.csv")
+SNAPSHOT_FILE = os.environ.get("DEMO_SNAPSHOT") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo_data", "live_runs_snapshot.csv")
 SNAPSHOT_DATE = dt.date(2026, 12, 12)
 TODAY = SNAPSHOT_DATE if DEMO else dt.date.today()
 SNAP_NOTE = f" · snapshot as of {SNAPSHOT_DATE:%d %B %Y}" if DEMO else ""
