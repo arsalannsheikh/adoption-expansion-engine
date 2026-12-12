@@ -4,6 +4,14 @@ import pandas as pd
 import streamlit as st
 from engine_core import *
 
+APP_MODE = os.environ.get("APP_MODE", "live").strip().lower()
+DEMO = APP_MODE == "demo"
+SNAPSHOT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo_data", "live_runs_snapshot.csv")
+SNAPSHOT_DATE = dt.date(2026, 12, 12)
+TODAY = SNAPSHOT_DATE if DEMO else dt.date.today()
+SNAP_NOTE = f" · snapshot as of {SNAPSHOT_DATE:%d %B %Y}" if DEMO else ""
+LAB_URL = os.environ.get("LAB_URL", "https://adoption-lab.arsalansheikh.com")
+
 ACCENT="#4469FC"; INK="#111111"; MUTED="#6B7280"; LINE="#E5E7EB"; DATA_V="d2"
 LABELS = {"upgrade_conversation":"Upgrade conversation","rescue":"Rescue","adoption_enablement":"Adoption enablement","monitor":"Monitor"}
 COLORS = {"upgrade_conversation":"#4469FC","rescue":"#DC2626","adoption_enablement":"#D97706","monitor":"#059669"}
@@ -147,8 +155,10 @@ def ensure_review_log(lc):
 
 with st.sidebar:
     st.markdown('<div class="brand"><div class="logo">A</div><div><div class="bt">Adoption &amp; Expansion</div><div class="bs">Engine for GTM &amp; Operations</div></div></div>', unsafe_allow_html=True)
-    try: st.fragment(run_every=10)(engine_chip)(ENGINE_URL)
-    except Exception: engine_chip(ENGINE_URL)
+    if DEMO: st.markdown('<span class="chip ok">● Read-only demo · saved run</span>', unsafe_allow_html=True)
+    else:
+        try: st.fragment(run_every=10)(engine_chip)(ENGINE_URL)
+        except Exception: engine_chip(ENGINE_URL)
     with st.expander("How it works"):
         st.caption("Rules → AI check → Human review")
 
@@ -183,13 +193,13 @@ with tab_acc:
     plan, route, minseats = page_filters("accounts")
     act = st.multiselect("Rule-engine action", list(PRIORITY), default=list(PRIORITY), format_func=lambda a: LABELS[a], key="acc_act")
     f = df[df.plan.isin(plan) & df.route.isin(route) & df.action_type.isin(act) & (df.seats >= minseats)]
-    days = (dt.date(2027,1,1) - dt.date.today()).days
+    days = (dt.date(2027,1,1) - TODAY).days
     st.markdown("")
     k = st.columns(4)
     k[0].markdown(kpi("Accounts", f"{len(f):,}", f"{int(f.seats.sum()):,} seats in view"), unsafe_allow_html=True)
     k[1].markdown(kpi("Average health", f"{f.health_score.mean():.1f}" if len(f) else "0", "score from 0 to 100"), unsafe_allow_html=True)
     k[2].markdown(kpi("Governance on Core", f"{int(f.t_governance.sum())}", "accounts exposed to the Core change"), unsafe_allow_html=True)
-    k[3].markdown(kpi("Days to 1 Jan 2027", f"{max(days,0)}", "Governance leaves Core"), unsafe_allow_html=True)
+    k[3].markdown(kpi("Days to 1 Jan 2027", f"{max(days,0)}", "Governance leaves Core" + SNAP_NOTE), unsafe_allow_html=True)
     st.subheader("Recommended actions")
     cnt = f.action_type.value_counts(); tot = max(len(f), 1)
     ac = st.columns(4)
@@ -418,7 +428,7 @@ def work_uplift(seats): return seat_cost(seats, "work") - seat_cost(seats, "core
 
 with tab_gov:
     gv = df[df.t_governance == 1].sort_values("seats", ascending=False).copy()
-    days_left = max((dt.date(2027,1,1) - dt.date.today()).days, 0)
+    days_left = max((dt.date(2027,1,1) - TODAY).days, 0)
     gv["uplift"] = gv.seats.map(work_uplift); gv["flat"] = gv.seats * PLAN_FACTS["work_minus_core_eur"]
     st.markdown('<div class="note"><b>Governance deadline list.</b> Governance is included in Core only until 1 January 2027 and is part of Work afterwards. These Core accounts have Governance switched on, so each one either moves to Work or loses it. Ranked by extra revenue, largest first.</div>', unsafe_allow_html=True)
     st.markdown("")
@@ -431,7 +441,7 @@ with tab_gov:
     gk[0].markdown(kpi("Core accounts with Governance", f"{len(gv)}", "accounts at risk of losing the feature"), unsafe_allow_html=True)
     gk[1].markdown(kpi("Seats involved", f"{int(gv.seats.sum()):,}", "all seats in these workspaces"), unsafe_allow_html=True)
     gk[2].markdown(kpi("Illustrative extra revenue", f"€{gv.uplift.sum():,.0f}", f"per month, €{12*gv.uplift.sum():,.0f} per year, if every seat moves to Work"), unsafe_allow_html=True)
-    gk[3].markdown(kpi("Days left", f"{days_left}", "until 1 January 2027"), unsafe_allow_html=True)
+    gk[3].markdown(kpi("Days left", f"{days_left}", "until 1 January 2027" + SNAP_NOTE), unsafe_allow_html=True)
     gt = pd.DataFrame({"Account":gv.workspace_id,"Seats":gv.seats,"Route":gv.route.map({"CSM_rollout":"CSM rollout","low_touch":"Low touch"}),"Health":gv.health_score,
         "Current rule action":gv.action_type.map(LABELS),"Extra €/month (illustrative)":gv.uplift,"Extra €/seat":gv.uplift / gv.seats})
     st.markdown("")
@@ -461,7 +471,26 @@ def rerun_frag():
 def wbtn(c, label, **kw):
     try: return c.button(label, width="stretch", **kw)
     except TypeError: return c.button(label, use_container_width=True, **kw)
+@st.cache_data
+def demo_snapshot():
+    snap = pd.read_csv(SNAPSHOT_FILE, dtype={"run_id": str})
+    for col_ in ["ai_action", "human_action", "reason", "recommendation", "decided_by"]:
+        if col_ not in snap: snap[col_] = None
+        snap[col_] = snap[col_].astype(object)
+    return snap
+def demo_frames(snap, rid):
+    d_ = snap[snap.run_id == rid].copy()
+    rl_ = d_[["workspace_id", "decided_by"]].copy()
+    d_ = d_.drop(columns=["decided_by"])
+    for wid_, (act_, by_) in st.session_state.get("demo_reviews", {}).items():
+        m_ = d_.workspace_id == wid_
+        d_.loc[m_, "human_action"] = act_; d_.loc[m_, "resolved"] = 1
+        rl_ = pd.concat([rl_[rl_.workspace_id != wid_], pd.DataFrame({"workspace_id": [wid_], "decided_by": [by_]})], ignore_index=True)
+    d_["resolved"] = d_["resolved"].fillna(0).astype(int)
+    return d_, rl_
 def save_decision(lc, rid, wid, action, by="person"):
+    if DEMO:
+        st.session_state.setdefault("demo_reviews", {})[wid] = (action, by); return
     lc.execute("update live_runs set human_action=?, resolved=1 where run_id=? and workspace_id=?", (action, str(rid), wid))
     lc.execute("insert or replace into review_log values(?,?,?,?)", (str(rid), wid, by, dt.datetime.now().isoformat(sep=" ", timespec="seconds")))
     lc.commit()
@@ -579,22 +608,36 @@ def run_trigger_controls():
 
 with tab_live:
     st.markdown('<h2 class="live-title">Live run</h2>', unsafe_allow_html=True)
-    st.fragment(run_every=2)(run_trigger_controls)()
+    if DEMO:
+        st.info(f"Read-only demo of a saved run from {SNAPSHOT_DATE:%d %B %Y}. No AI is called here and nothing is written to a database. Your review decisions stay in this browser session only. The full version with live runs is at {LAB_URL} (login required).")
+        if st.button("Reset my demo decisions", key="demo_reset"):
+            st.session_state["demo_reviews"] = {}; st.rerun()
+    else: st.fragment(run_every=2)(run_trigger_controls)()
     controls = st.columns([3, 1, 1])
     controls[0].markdown('<div class="toolbar-label">Run</div>', unsafe_allow_html=True)
-    auto = controls[1].toggle("Auto-refresh", value=True, key="live_auto")
-    follow = controls[2].toggle("Follow latest", value=True, key="live_follow")
+    if DEMO: auto, follow = False, True
+    else:
+        auto = controls[1].toggle("Auto-refresh", value=True, key="live_auto")
+        follow = controls[2].toggle("Follow latest", value=True, key="live_follow")
 
     def render_live():
-        lc = live_con(); ensure_review_log(lc)
-        runs = pd.read_sql("select run_id, min(ts) started, count(*) n from live_runs group by run_id order by started desc", lc)
+        if DEMO:
+            if not os.path.exists(SNAPSHOT_FILE):
+                st.info("The saved demo run is not installed yet."); return
+            lc = None; snap = demo_snapshot()
+            runs = snap.groupby("run_id").agg(started=("ts", "min"), n=("workspace_id", "count")).reset_index().sort_values("started", ascending=False)
+        else:
+            lc = live_con(); ensure_review_log(lc)
+            runs = pd.read_sql("select run_id, min(ts) started, count(*) n from live_runs group by run_id order by started desc", lc)
         if runs.empty:
             st.info("No runs yet. Start the n8n workflow and results will appear here."); return
         runs["run_id"] = runs.run_id.astype(str); rmap = runs.set_index("run_id")
         if follow or st.session_state.get("live_run") not in list(runs.run_id): st.session_state["live_run"] = runs.run_id.iloc[0]
         rid = controls[0].selectbox("Run", list(runs.run_id), format_func=lambda r: f"Run {r}  ·  {int(rmap.n[r])} accounts", key="live_run", label_visibility="collapsed")
-        d = pd.read_sql("select * from live_runs where run_id=?", lc, params=(str(rid),))
-        rl = pd.read_sql("select workspace_id, decided_by from review_log where run_id=?", lc, params=(str(rid),))
+        if DEMO: d, rl = demo_frames(snap, str(rid))
+        else:
+            d = pd.read_sql("select * from live_runs where run_id=?", lc, params=(str(rid),))
+            rl = pd.read_sql("select workspace_id, decided_by from review_log where run_id=?", lc, params=(str(rid),))
         d = d.merge(rl, on="workspace_id", how="left").join(df.set_index("workspace_id")[["plan","seats","route","health_score","t_governance"]], on="workspace_id")
         d["effective"] = np.where(d.resolved == 1, d.human_action, d.final_action)
         ai_na = d.ai_action.isna()
@@ -726,4 +769,4 @@ with tab_live:
     else:
         st.button("Refresh"); render_live()
 
-st.markdown('<div class="foot">Prototype built on simulated demonstration data. No Langdock customer data is used.</div>', unsafe_allow_html=True)
+st.markdown('<div class="foot">Prototype built on simulated demonstration data. No Langdock customer data is used. Unofficial project: not connected to or endorsed by Langdock.</div>', unsafe_allow_html=True)
