@@ -10,10 +10,11 @@ so n8n never needs its own copy. Standard library only, nothing extra to install
 """
 import json, os, re, sys, time, argparse, urllib.request, urllib.error
 from urllib.parse import urlparse, parse_qs
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import threading
 from engine_core import *
 
-BUILD = "2026-11-23-progress-1"
+BUILD = "2026-12-12-threaded-1"
 GROQ_URL = os.environ.get("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
 MAX_RETRIES = 2
@@ -161,7 +162,19 @@ def fail_run(b):
         c.execute("update run_tracking set state='failed', error=?, updated=? where run_id=?", (str(b.get("error") or "Workflow failed")[:500], time.time(), rid))
     return 200, {"ok":True}
 
-class Server(HTTPServer):
+# One lock keeps database work orderly; the slow Groq call in decide() runs outside it.
+_LOCK = threading.RLock()
+def _locked(fn):
+    def wrapper(*a, **k):
+        with _LOCK: return fn(*a, **k)
+    return wrapper
+prepare = _locked(prepare)
+register_run = _locked(register_run)
+fail_run = _locked(fail_run)
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128
     # On Windows, address reuse lets a second copy bind the same port silently while the old copy keeps answering.
     allow_reuse_address = os.name != "nt"
 
@@ -235,7 +248,8 @@ class Handler(BaseHTTPRequestHandler):
                 wid = str(b.get("workspace_id") or "").strip()
                 if wid not in IDX.index: return self._send(404, {"error": f"unknown workspace_id {wid!r}"})
                 ai = as_json(b.get("ai_output"), None)
-                res = log_live(b.get("run_id", "run"), wid, IDX.loc[wid].action_type, ai, b.get("retries", 0), b.get("tokens", 0), TRUTH.get(wid))
+                with _LOCK:
+                    res = log_live(b.get("run_id", "run"), wid, IDX.loc[wid].action_type, ai, b.get("retries", 0), b.get("tokens", 0), TRUTH.get(wid))
                 return self._send(200, res)
         except Exception as e:
             return self._send(500, {"error": type(e).__name__ + ": " + str(e)})
