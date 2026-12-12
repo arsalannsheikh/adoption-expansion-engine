@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
 from engine_core import *
 
-BUILD = "2026-12-12-threaded-1"
+BUILD = "2026-12-12-paced-1"
 GROQ_URL = os.environ.get("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
 MAX_RETRIES = 2
@@ -77,37 +77,60 @@ def seconds(s):
     try: return sum(float(v) * (60 if u == "m" else 0.001 if u == "ms" else 1) for v, u in re.findall(r"(\d+\.?\d*)(ms|s|m)", s or ""))
     except Exception: return 0.0
 
+_GROQ_LOCK = threading.Lock()
+_GROQ_WINDOW = []
+TPM_BUDGET = int(os.environ.get("GROQ_TPM_BUDGET", "7000"))
+
+def _window_used(now):
+    _GROQ_WINDOW[:] = [(t, n) for t, n in _GROQ_WINDOW if t > now - 60]
+    return sum(n for _, n in _GROQ_WINDOW)
+
 def groq_call(messages):
+    """One Groq call at a time, paced so the last 60 seconds never exceed the token budget."""
+    need = int(sum(len(str(m.get("content") or "")) for m in messages) / 3) + 1000
+    with _GROQ_LOCK:
+        while True:
+            now = time.time(); used = _window_used(now)
+            if used + need <= TPM_BUDGET or not _GROQ_WINDOW: break
+            excess, acc, wait = used + need - TPM_BUDGET, 0, 1.0
+            for t, n in _GROQ_WINDOW:
+                acc += n
+                if acc >= excess: wait = max(t + 60 - now, 0.5) + 0.2; break
+            print(f"  Pacing for the per-minute token limit, {wait:.0f}s", flush=True); time.sleep(wait)
+        started = time.time()
+        j = _groq_request(messages)
+        spent = int((j.get("usage") or {}).get("total_tokens") or need)
+        _GROQ_WINDOW.append((started, spent))
+        return j
+
+def _groq_request(messages):
     key = os.environ.get("GROQ_API_KEY", "").strip()
-    if not key: raise RuntimeError('GROQ_API_KEY is not set. In PowerShell run: $env:GROQ_API_KEY="your key" and start the service again.')
+    if not key: raise RuntimeError('GROQ_API_KEY is not set. Add it to the .env file and restart the engine.')
     body = {"model": GROQ_MODEL, "messages": messages, "temperature": 0.2, "max_completion_tokens": 1500}
     if GROQ_MODEL.startswith("openai/gpt-oss"): body["reasoning_effort"] = "low"
     else: body["response_format"] = {"type": "json_object"}
-    last = ""
-    for attempt in range(8):
+    last = ""; failures = 0; deadline = time.time() + 600
+    while failures < 8 and time.time() < deadline:
         req = urllib.request.Request(GROQ_URL, data=json.dumps(body).encode("utf-8"), method="POST",
             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "engine-service"})
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
-                j = json.loads(r.read()); hdr = r.headers
+                return json.loads(r.read())
         except urllib.error.HTTPError as e:
             text = e.read().decode("utf-8", "replace")[:300]; last = f"HTTP {e.code} {text}"
             if e.code == 400 and ("reasoning_effort" in text or "response_format" in text):
                 body.pop("reasoning_effort", None); body.pop("response_format", None); continue
-            if e.code in (429, 500, 502, 503):
-                wait = float(e.headers.get("retry-after") or 0) if str(e.headers.get("retry-after") or "").replace(".", "").isdigit() else 0
-                wait = wait or seconds(e.headers.get("x-ratelimit-reset-tokens")) or 5
+            if e.code == 429:
+                ra = str(e.headers.get("retry-after") or "")
+                wait = float(ra) if ra.replace(".", "", 1).isdigit() else (seconds(e.headers.get("x-ratelimit-reset-tokens")) or 5)
                 if wait > 90: raise RuntimeError(f"Groq daily limit reached. Try again in about {wait / 60:.0f} minutes.")
                 print(f"  Groq rate limit, waiting {wait + 1:.0f}s", flush=True); time.sleep(wait + 1); continue
+            if e.code in (500, 502, 503):
+                failures += 1; time.sleep(min(2 ** failures, 20)); continue
             raise RuntimeError(last)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-            last = "network: " + str(e); time.sleep(min(2 ** attempt, 20)); continue
-        rem = hdr.get("x-ratelimit-remaining-tokens")
-        if rem and rem.isdigit() and int(rem) < 2500:
-            w = min(seconds(hdr.get("x-ratelimit-reset-tokens")) + 0.5 or 5, 30)
-            print(f"  Pacing for the per-minute token limit, {w:.0f}s", flush=True); time.sleep(w)
-        return j
-    raise RuntimeError("Groq stayed unavailable after 8 tries. Last problem: " + last)
+            last = "network: " + str(e); failures += 1; time.sleep(min(2 ** failures, 20)); continue
+    raise RuntimeError("Groq stayed unavailable. Last problem: " + last)
 
 def decide(b):
     """One call does everything for an account: build the prompt, ask Groq, validate, and retry with feedback."""
