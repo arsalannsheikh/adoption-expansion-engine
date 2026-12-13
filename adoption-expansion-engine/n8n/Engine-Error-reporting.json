@@ -1,0 +1,55 @@
+{
+  "name": "Engine — Error reporting",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "8bf53a95-d7e0-40f7-9db2-5f406d60433e",
+      "name": "Workflow failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://adoption-engine-api:8001/runs/fail",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({run_id: String($json.execution.id || \"\"), error: $json.execution.error.message || \"Workflow failed\"}) }}",
+        "options": {}
+      },
+      "id": "5c3aac18-d312-4e46-82e6-8ad5c76c15c0",
+      "name": "Report failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Workflow failed": {
+      "main": [
+        [
+          {
+            "node": "Report failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

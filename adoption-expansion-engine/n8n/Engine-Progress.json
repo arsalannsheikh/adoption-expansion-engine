@@ -1,0 +1,579 @@
+{
+  "name": "Engine — Progress",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a9bd0ccf-3674-4119-8891-6650a4ebba80",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "url": "http://adoption-engine-api:8001/health",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        144
+      ],
+      "id": "b5c7bcf6-4658-4dc1-8d83-8abd3b6bedc0",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/files/accounts.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        704,
+        144
+      ],
+      "id": "e8f967b8-9021-4ff5-b732-24538cef1b26",
+      "name": "Read/Write Files from Disk"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        928,
+        144
+      ],
+      "id": "b3115466-14fd-40ea-99de-a4e90ce885a3",
+      "name": "Extract from File",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "maxItems": 50
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1152,
+        144
+      ],
+      "id": "b457b81d-ffe9-4cbc-ab1f-8f9d72d2c32c",
+      "name": "Limit",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://adoption-engine-api:8001/prepare",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "workspace_id",
+              "value": "={{ $json.workspace_id }}"
+            },
+            {
+              "name": "version",
+              "value": "={{ \"v2\" }}"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 10,
+              "batchInterval": 200
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2208,
+        144
+      ],
+      "id": "180763ca-f743-493f-8650-19dc9dade25a",
+      "name": "Prepare"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "392566d1-33c2-4c37-9736-9351fb23cd8b",
+              "leftValue": "={{ $json.skip_ai }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2432,
+        144
+      ],
+      "id": "f34c43e7-6b77-40df-adf7-1385cfb28cf2",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://adoption-engine-api:8001/finish",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "run_id",
+              "value": "={{ $execution.id }}"
+            },
+            {
+              "name": "workspace_id",
+              "value": "={{ $json.workspace_id }}"
+            },
+            {
+              "name": "ai_output",
+              "value": "={{ JSON.stringify($json.output) }}"
+            },
+            {
+              "name": "retries",
+              "value": "={{ $json.retries }}"
+            },
+            {
+              "name": "tokens",
+              "value": "={{ $json.tokens }}"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 10,
+              "batchInterval": 200
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2880,
+        256
+      ],
+      "id": "8da35e9f-7b58-45f1-ac33-283e7918c751",
+      "name": "Finish AI"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://adoption-engine-api:8001/finish",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "run_id",
+              "value": "={{ $execution.id }}"
+            },
+            {
+              "name": "workspace_id",
+              "value": "={{ $json.workspace_id }}"
+            },
+            {
+              "name": "retries",
+              "value": "0"
+            },
+            {
+              "name": "tokens",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 10,
+              "batchInterval": 200
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2656,
+        48
+      ],
+      "id": "63064cc3-06e6-4a38-9a34-9545f9cf9db9",
+      "name": "Finish rules only"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "57e2f6b3-1e8b-4779-8678-fe87e59f40b5",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "review",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3088,
+        256
+      ],
+      "id": "a7e69c14-07f8-4f2f-a914-606cb338fa08",
+      "name": "Needs review?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3360,
+        240
+      ],
+      "id": "84ba189e-6bc6-4734-ba04-d3d4d5844399",
+      "name": "Human review queue"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3360,
+        48
+      ],
+      "id": "a9254f79-14f2-4101-9025-9e0008185f1a",
+      "name": "Auto-routed"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://adoption-engine-api:8001/decide",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "workspace_id",
+              "value": "={{ $json.workspace_id }}"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 0
+            }
+          },
+          "timeout": 600000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2656,
+        256
+      ],
+      "id": "ca4bcd8e-78d4-4680-ae9e-8709ff8f925b",
+      "name": "Decide",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "adoption-engine-start",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        272
+      ],
+      "id": "225381e4-03b5-4258-9fb9-710785c5c2e3",
+      "name": "Webhook",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const accounts = $input.all().map(i => i.json).filter(x => x.workspace_id);\nlet requestId = 'manual-' + $execution.id;\ntry { requestId = $('Webhook').first().json.body.request_id || requestId; } catch (e) {}\nreturn [{json: {request_id: requestId, run_id: String($execution.id), accounts}}];"
+      },
+      "id": "8e9bff9d-1ec6-446c-ad36-b784e98b05dc",
+      "name": "Build run manifest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://adoption-engine-api:8001/runs/register",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "58c6acb3-1fc6-490f-9f85-d0d1b74f08ec",
+      "name": "Register progress",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1648,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return ($input.first().json.accounts || []).map(a => ({json:a}));"
+      },
+      "id": "7252cb93-d3fd-4079-90aa-91d840f48376",
+      "name": "Restore account items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        144
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Build run manifest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Finish rules only",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish AI": {
+      "main": [
+        [
+          {
+            "node": "Needs review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs review?": {
+      "main": [
+        [
+          {
+            "node": "Human review queue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auto-routed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish rules only": {
+      "main": [
+        [
+          {
+            "node": "Auto-routed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Finish AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build run manifest": {
+      "main": [
+        [
+          {
+            "node": "Register progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register progress": {
+      "main": [
+        [
+          {
+            "node": "Restore account items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore account items": {
+      "main": [
+        [
+          {
+            "node": "Prepare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
