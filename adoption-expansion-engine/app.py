@@ -611,8 +611,8 @@ def run_trigger_controls():
 with tab_live:
     st.markdown(f'<h2 class="live-title">{LIVE_NAME}</h2>', unsafe_allow_html=True)
     if DEMO:
-        b_run, b_reset, _gap = st.columns([1, 2, 6])
-        if b_run.button("Run", type="primary", key="demo_run"):
+        b_run, b_reset, _gap = st.columns([1, 2, 5])
+        if wbtn(b_run, "Run", type="primary", key="demo_run"):
             n_demo = len(demo_snapshot()) if os.path.exists(SNAPSHOT_FILE) else 0
             if n_demo:
                 prog = st.progress(0, text="Starting the saved run…")
@@ -620,20 +620,20 @@ with tab_live:
                     time.sleep(0.1); prog.progress(i_ / n_demo, text=f"Processed {i_} of {n_demo} accounts")
                 prog.empty()
             st.session_state["demo_ran"] = True
-        if b_reset.button("Reset my demo decisions", key="demo_reset"):
+        st.markdown("")
+        if wbtn(b_reset, "Reset my demo decisions", key="demo_reset"):
             st.session_state["demo_reviews"] = {}; st.rerun()
     else: st.fragment(run_every=2)(run_trigger_controls)()
-    controls = st.columns([3, 1, 1])
-    controls[0].markdown('<div class="toolbar-label">Run</div>', unsafe_allow_html=True)
-    if DEMO: auto, follow = False, True
+    if DEMO: controls = None; auto, follow = False, True
     else:
+        controls = st.columns([3, 1, 1])
+        controls[0].markdown('<div class="toolbar-label">Run</div>', unsafe_allow_html=True)
         auto = controls[1].toggle("Auto-refresh", value=True, key="live_auto")
         follow = controls[2].toggle("Follow latest", value=True, key="live_follow")
 
     def render_live():
         if DEMO:
-            if not st.session_state.get("demo_ran"):
-                st.caption("Press Run to replay the saved run. No AI is called."); return
+            if not st.session_state.get("demo_ran"): return
             if not os.path.exists(SNAPSHOT_FILE):
                 st.info("The saved demo run is not installed yet."); return
             lc = None; snap = demo_snapshot()
@@ -645,7 +645,8 @@ with tab_live:
             st.info("No runs yet. Start the n8n workflow and results will appear here."); return
         runs["run_id"] = runs.run_id.astype(str); rmap = runs.set_index("run_id")
         if follow or st.session_state.get("live_run") not in list(runs.run_id): st.session_state["live_run"] = runs.run_id.iloc[0]
-        rid = controls[0].selectbox("Run", list(runs.run_id), format_func=lambda r: f"Run {r}  ·  {int(rmap.n[r])} accounts", key="live_run", label_visibility="collapsed")
+        if DEMO: rid = runs.run_id.iloc[0]
+        else: rid = controls[0].selectbox("Run", list(runs.run_id), format_func=lambda r: f"Run {r}  ·  {int(rmap.n[r])} accounts", key="live_run", label_visibility="collapsed")
         if DEMO: d, rl = demo_frames(snap, str(rid))
         else:
             d = pd.read_sql("select * from live_runs where run_id=?", lc, params=(str(rid),))
